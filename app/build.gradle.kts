@@ -28,6 +28,7 @@ android {
             isShrinkResources = false
             isDebuggable = false
             isJniDebuggable = false
+            applicationIdSuffix = ".fork" // so it can be installed next to the official app
         }
         create("nouserlib") { // same as release, but does not allow the user to provide a library
             isMinifyEnabled = true
