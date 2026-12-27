@@ -114,6 +114,10 @@
     <string name="auto_cap">Auto-capitalization</string>
     <!-- Description for option to enable auto capitalization of sentences -->
     <string name="auto_cap_summary">Capitalize the first word of each sentence</string>
+    <!-- Option to never add capital letters the user did not type -->
+    <string name="lowercase_suggestions">Keep words lowercase</string>
+    <!-- Description for lowercase_suggestions -->
+    <string name="lowercase_suggestions_summary">Suggestions and auto-correction only use capitals if you do. Words from the personal dictionary are not changed.</string>
     <!-- Option to edit personal dictionary.-->
     <string name="edit_personal_dictionary">Personal dictionary</string>
     <!-- Name of the main dictionary, as opposed to auxiliary dictionaries (medical/entertainment/sports...) -->

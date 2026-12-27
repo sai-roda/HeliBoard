@@ -85,7 +85,8 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
                 settingsValuesForSuggestion, SESSION_ID_TYPING, inputStyleIfNotPrediction)
         val trailingSingleQuotesCount = StringUtils.getTrailingSingleQuotesCount(typedWordString)
         val capsMode = getCapsModeForTyping(wordComposer, keyboard)
-        val suggestionsContainer = ArrayList(suggestionResults)
+        val lowercaseSuggestions = shouldLowercaseSuggestions(typedWordString, capsMode)
+        var suggestionsContainer = ArrayList(suggestionResults)
 
         // add suggestions for the "extended word" at cursor
         // using a different iterator that also includes digits and maybe more
@@ -104,6 +105,8 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
             }
             suggestionsContainer.sortByDescending { it.score }
         }
+        if (lowercaseSuggestions)
+            suggestionsContainer = lowercase(suggestionsContainer, mDictionaryFacilitator.mainLocale)
 
         capitalizeAndAddTrailingSingleQuotes(suggestionsContainer, capsMode, trailingSingleQuotesCount, mDictionaryFacilitator.mainLocale)
         val capitalizedTypedWord = capitalize(typedWordString, capsMode, mDictionaryFacilitator.mainLocale)
@@ -121,7 +124,8 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
             suggestionsContainer.firstOrNull(),
             {
                 val first = suggestionsContainer.firstOrNull() ?: suggestionResults.first()
-                val suggestions = getNextWordSuggestions(ngramContext, keyboard, inputStyleIfNotPrediction, settingsValuesForSuggestion)
+                val nextWordSuggestions = getNextWordSuggestions(ngramContext, keyboard, inputStyleIfNotPrediction, settingsValuesForSuggestion)
+                val suggestions = if (lowercaseSuggestions) lowercase(nextWordSuggestions, mDictionaryFacilitator.mainLocale) else nextWordSuggestions
                 val suggestionForFirstInContainer = suggestions.firstOrNull { it.word == first.word }
                 val suggestionForTypedWord = suggestions.firstOrNull { it.word == capitalizedTypedWord }
                 suggestionForFirstInContainer to suggestionForTypedWord
@@ -304,7 +308,8 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
         // For transforming words that don't come from a dictionary, because it's our best bet
         val locale = mDictionaryFacilitator.mainLocale
         val capsMode = getCapsModeForGesture(wordComposer, keyboard)
-        val suggestionsContainer = ArrayList(suggestionResults)
+        val lowercaseSuggestions = shouldLowercaseSuggestions(wordComposer.typedWord, capsMode)
+        val suggestionsContainer = if (lowercaseSuggestions) lowercase(suggestionResults, locale) else ArrayList(suggestionResults)
         replaceSingleLetterFirstSuggestion(suggestionsContainer)
 
         val rejected: SuggestedWordInfo?
@@ -352,9 +357,10 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
         // Exception is when using shift to change capitalization of suggestions.
         // Note that because this method is never used to get predictions, there is no need to
         // modify inputType such in getSuggestedWordsForNonBatchInput.
+        val nextWordSuggestions = getNextWordSuggestions(ngramContext, keyboard, inputStyle, settingsValuesForSuggestion)
         val pseudoTypedWordInfo = preferNextWordSuggestion(
             pseudoTypedWord, suggestionsContainer,
-            getNextWordSuggestions(ngramContext, keyboard, inputStyle, settingsValuesForSuggestion), rejected
+            if (lowercaseSuggestions) lowercase(nextWordSuggestions, locale) else nextWordSuggestions, rejected
         )
         val suggestionsList = if (SuggestionStripView.DEBUG_SUGGESTIONS && suggestionsContainer.isNotEmpty()) {
             getSuggestionsInfoListWithDebugInfo(suggestionResults.first().word, suggestionsContainer)
@@ -432,6 +438,18 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
             repeat(max(0, quotesToAppend)) { capitalizedWord += '\'' }
             return wordInfo.copy(word = capitalizedWord)
         }
+
+        private fun shouldLowercaseSuggestions(typedWord: String, capsMode: CapsMode) =
+            Settings.getValues().mLowercaseSuggestions && capsMode == CapsMode.OFF && typedWord.none { it.isUpperCase() }
+
+        /** Personal dictionary entries keep their capitals, because the user explicitly added them that way. */
+        private fun lowercase(suggestions: Collection<SuggestedWordInfo>, defaultLocale: Locale): ArrayList<SuggestedWordInfo> =
+            suggestions.map { info ->
+                val word = info.word.lowercase(info.sourceDict.mLocale ?: defaultLocale)
+                if (word == info.word || info.sourceDict.mDictType == Dictionary.TYPE_USER || info.wordToReplace?.any { it.isUpperCase() } == true)
+                    info
+                else info.copy(word = word).also { it.wordToReplace = info.wordToReplace } // copy only includes constructor properties
+            }.distinctBy { it.word }.toCollection(ArrayList())
 
         private fun getSuggestionsInfoListWithDebugInfo(
             typedWord: String, suggestions: ArrayList<SuggestedWordInfo>
@@ -562,7 +580,7 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
         private fun preferNextWordSuggestion(
             pseudoTypedWordInfo: SuggestedWordInfo?,
             suggestionsContainer: ArrayList<SuggestedWordInfo>,
-            nextWordSuggestions: SuggestionResults, rejected: SuggestedWordInfo?
+            nextWordSuggestions: Collection<SuggestedWordInfo>, rejected: SuggestedWordInfo?
         ): SuggestedWordInfo? {
             if (pseudoTypedWordInfo == null || !Settings.getValues().mUsePersonalizedDicts
                 || pseudoTypedWordInfo.sourceDict.mDictType != Dictionary.TYPE_MAIN || suggestionsContainer.size < 2

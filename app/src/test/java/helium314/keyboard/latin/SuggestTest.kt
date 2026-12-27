@@ -591,6 +591,48 @@ class SuggestTest {
         assertEquals(listOf("bur", "BUR", "BUT", "BIT", "BUY", "😢", "BUTTER"), result4.suggestedWordInfoList.map { it.word })
     }
 
+    @Test fun `lowercase suggestions setting never adds capitals when typing`() {
+        enableAutocorrect(confidenceAggressive)
+        fun check(typed: String, suggested: String, score: Int, expected: String?) {
+            tapTypingSuggestions = suggestionResults(listOf(suggestion(suggested, score)))
+            val result = getSuggestedWords(false, typed, CapsMode.OFF)
+            assertEquals(expected != null, result.willAutoCorrect, typed)
+            if (expected != null) assertEquals(expected, result.suggestedWordInfoList[1].word)
+        }
+        check("londn", "London", 650000, "London") // off by default
+        check("i", "I", Int.MAX_VALUE, "I")
+
+        latinIME.prefs().edit { putBoolean(Settings.PREF_LOWERCASE_SUGGESTIONS, true) }
+        check("londn", "London", 650000, "london")
+        check("i", "I", Int.MAX_VALUE, null)
+        check("london", "London", 1500000, null)
+        check("im", "I'm", Int.MAX_VALUE, "i'm")
+        check("Londn", "London", 650000, "London") // typed capitals are kept
+        check("LONDN", "London", 650000, "LONDON")
+    }
+
+    @Test fun `lowercase suggestions setting affects next word and glide typing suggestions`() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_LOWERCASE_SUGGESTIONS, true) }
+        glideTypingSuggestions = suggestionResults(listOf(suggestion("Will", 100), suggestion("will", 95), suggestion("McDonald", 90)))
+        nextWordSuggestions = glideTypingSuggestions
+        listOf(true, false).forEach { gesture ->
+            assertEquals(listOf("will", "mcdonald"),
+                getSuggestedWords(gesture, "", CapsMode.OFF).suggestedWordInfoList.map { it.word })
+            assertEquals(listOf("Will", "McDonald"),
+                getSuggestedWords(gesture, "", CapsMode.MANUAL).suggestedWordInfoList.map { it.word })
+        }
+    }
+
+    @Test fun `lowercase suggestions setting keeps capitals from personal dictionary`() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_LOWERCASE_SUGGESTIONS, true) }
+        tapTypingSuggestions = suggestionResults(listOf(
+            suggestion("NASA", 100).copy(sourceDict = TestDict(Locale.ENGLISH, Dictionary.TYPE_USER)),
+            suggestion("Nashville", 90)
+        ))
+        assertEquals(listOf("nas", "NASA", "nashville"),
+            getSuggestedWords(false, "nas", CapsMode.OFF).suggestedWordInfoList.map { it.word })
+    }
+
     private fun getSuggestedWords(gesture: Boolean, typedWord: String, capsMode: CapsMode): SuggestedWords {
         val wc = WordComposer()
         if (gesture) wc.setBatchInputPointers(InputPointers(1))
@@ -710,7 +752,7 @@ class ShadowFacilitator {
     }
 }
 
-private class TestDict(locale: Locale) : Dictionary(TYPE_MAIN, locale) {
+private class TestDict(locale: Locale, type: String = TYPE_MAIN) : Dictionary(type, locale) {
     override fun getSuggestions(
         composedData: ComposedData?,
         ngramContext: NgramContext?,
